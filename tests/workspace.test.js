@@ -1,0 +1,12 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {Script} from 'node:vm';
+import {loadWorkspace,persistWorkspace,legacyKey,workspaceKey} from '../src/workspace.js';
+const storage=()=>{let m=new Map();return {getItem:k=>m.get(k)||null,setItem:(k,v)=>m.set(k,v)}};
+const a={id:'a',email:'a@example.com'},b={id:'b',email:'b@example.com'},row={display_name:'Дмитрий',handle:'dmitry',city:'Ашхабад'};
+test('classic scripts parse in browser script mode',()=>{for(const f of ['app.js','profession-catalog.js','supabase-ui.js'])new Script(readFileSync('public/'+f,'utf8'),{filename:f})});
+test('legacy workspace is never modified, guest cannot persist',()=>{let st=storage();st.setItem(legacyKey,'{"orders":[1]}');let guest=loadWorkspace(st,null,null);assert.equal(guest.auth.verified,false);assert.deepEqual(guest.orders,[]);persistWorkspace(st,null,guest);assert.equal(st.getItem(legacyKey),'{"orders":[1]}')});
+test('local workspaces isolated by Auth UUID; profile loaded from cloud',()=>{let st=storage(),one=loadWorkspace(st,a,row);one.orders.push({id:42});persistWorkspace(st,a,one);assert.equal(loadWorkspace(st,b,row).orders.length,0);let restored=loadWorkspace(st,a,{...row,display_name:'Новое имя'});assert.equal(restored.orders[0].id,42);assert.equal(restored.profile.name,'Новое имя');assert.equal(restored.users[0].name,'Новое имя');let raw=JSON.parse(st.getItem(workspaceKey(a.id)));assert.equal(raw.auth,undefined);assert.equal(raw.profile,undefined)});
+test('no authenticated workspace if profile fetch failed',()=>{let st=storage();assert.equal(loadWorkspace(st,a,null).auth.verified,false)});
+test('old demo authentication removed',()=>{let code=readFileSync('public/profession-catalog.js','utf8');assert.ok(!code.includes("code!=='123456'"));assert.ok(!code.includes('requestLoginCode'))});
